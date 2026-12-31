@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f5f7f4">
+<title>我的账本</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#1b302a;background:#f5f7f4}
+*{box-sizing:border-box}
+body{margin:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:680px;margin:auto;padding:24px 16px 44px}
+h1{font-size:28px;margin:4px 0} h2{font-size:19px;margin:0 0 15px}
+p{line-height:1.5} .muted{color:#657871;font-size:13px}
+.card{background:white;border:1px solid #e3ebe5;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 8px 24px #1b302a0a}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.summary div{background:#f2f7f3;border-radius:12px;padding:12px 8px;text-align:center}
+.summary small{display:block;color:#62756c} .summary strong{display:block;margin-top:6px;font-size:18px;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px} label{display:block;font-size:14px;font-weight:600}
+input,select,button{font:inherit} input,select{width:100%;border:1px solid #cbd8cf;border-radius:10px;background:#fff;padding:11px;margin-top:6px;min-height:44px}
+input:focus,select:focus{outline:2px solid #4b9470;outline-offset:1px}
+button,.filebtn{border:0;border-radius:10px;padding:11px 14px;min-height:44px;background:#e7f1e9;color:#1b5135;font-weight:650;cursor:pointer}
+.primary{background:#226844;color:white} .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px} .actions button{flex:1}
+.entry{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid #edf1ed} .entry:last-child{border:0}
+.entry .details{flex:1;min-width:0} .entry .details b,.entry .details small{display:block;overflow-wrap:anywhere}
+.entry small{color:#687b70;margin-top:4px} .entry .amount{font-weight:700;white-space:nowrap} .income{color:#24734b} .expense{color:#b25842}
+.entry button{font-size:13px;min-height:36px;padding:6px 9px} .empty{text-align:center;color:#7c8c82;padding:16px}
+@media(max-width:380px){.grid{grid-template-columns:1fr}.entry{flex-wrap:wrap}.entry .details{min-width:65%}.summary strong{font-size:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><p class="muted">给自己的 · 简单记账</p><h1>我的账本</h1><p class="muted">记录生活，也追踪每笔投资。</p></header>
+<section class="card">
+<label>查看月份<input type="month" id="month"></label>
+<div class="summary"><div><small>收入</small><strong id="incomeTotal">0.00</strong></div><div><small>支出</small><strong id="expenseTotal">0.00</strong></div><div><small>结余</small><strong id="balance">0.00</strong></div></div>
+</section>
+<section class="card">
+<h2>记一笔</h2>
+<form id="txForm">
+<input type="hidden" id="txId">
+<div class="grid">
+<label>类型<select id="kind"><option value="expense">支出</option><option value="income">收入</option></select></label>
+<label>金额<input id="amount" inputmode="decimal" placeholder="0.00" required></label>
+<label>日期<input id="date" type="date" required></label>
+<label>分类<input id="category" placeholder="例如：餐饮" maxlength="40" required></label>
+</div>
+<label>备注<input id="note" placeholder="可不填" maxlength="120"></label>
+<div class="actions"><button class="primary" type="submit" id="txSave">保存</button><button type="button" id="txCancel" hidden>取消编辑</button></div>
+</form>
+</section>
+<section class="card"><h2>本月明细</h2><div id="txList"></div></section>
+<section class="card">
+<h2>投资追踪</h2>
+<p class="muted">每笔投资独立记录，金额手动更新，不连接账户或行情。</p>
+<form id="invForm">
+<input type="hidden" id="invId">
+<div class="grid">
+<label>名称<input id="invName" maxlength="60" placeholder="例如：基金 A" required></label>
+<label>投入日期<input type="date" id="invDate" required></label>
+<label>投入本金<input id="principal" inputmode="decimal" placeholder="0.00" required></label>
+<label>当前剩余价值<input id="current" inputmode="decimal" placeholder="0.00" required></label>
+<label>累计已回收<input id="received" inputmode="decimal" value="0"></label>
+<label>额外费用<input id="fees" inputmode="decimal" value="0"></label>
+</div>
+<p class="muted">已回收包含分红和赎回款；当前价值不包含已回收的金额。费用填本金之外的费用。同一笔投资的金额请使用同一币种。</p>
+<div class="actions"><button class="primary" type="submit" id="invSave">保存投资</button><button type="button" id="invCancel" hidden>取消编辑</button></div>
+</form>
+<div id="invList"></div>
+<p class="muted">累计回报 = 当前价值 + 已回收 − 本金 − 费用；回报率 = 累计回报 ÷ 本金。不是年化回报。</p>
+</section>
+<section class="card"><h2>数据与备份</h2><p class="muted">数据仅保存在当前设备和浏览器，不自动同步。请定期导出备份；清除浏览器数据或更换设备可能丢失记录。</p><div class="actions"><button type="button" id="export">导出备份</button><button type="button" id="import">导入备份</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'personal-ledger-v1';
+const empty = () => ({version:1, transactions:[], investments:[]});
+const money = s => { const m=String(s).trim().match(/^(\d{1,9})(?:\.(\d{1,2}))?$/); return m ? Number(m[1])*100 + Number((m[2]||'').padEnd(2,'0')) : NaN; };
+const fmt = n => (n/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dateOK = s => typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const amountOK = n => Number.isSafeInteger(n) && n>=0 && n<=99999999999;
+const stringOK = (s,max) => typeof s==='string' && s.length<=max;
+const valid = o => o && o.version===1 && Array.isArray(o.transactions) && o.transactions.length<=5000 && Array.isArray(o.investments) && o.investments.length<=5000 && o.transactions.every(t=>t && stringOK(t.id,80) && dateOK(t.date) && ['income','expense'].includes(t.kind) && amountOK(t.amount) && t.amount>0 && stringOK(t.category,40) && stringOK(t.note,120)) && o.investments.every(i=>i && stringOK(i.id,80) && dateOK(i.date) && stringOK(i.name,60) && amountOK(i.principal) && i.principal>0 && amountOK(i.current) && amountOK(i.received) && amountOK(i.fees));
+let db=empty(), canWrite=true;
+try { const saved=localStorage.getItem(KEY); if(saved){ const parsed=JSON.parse(saved); if(!valid(parsed)) throw new Error('invalid'); db=parsed; } } catch(err) { canWrite=false; alert('已有数据无法读取，未覆盖。可尝试导入备份。'); }
+function commit(next){ if(!canWrite){alert('当前数据未能读取，未保存任何修改。'); return false;} try{localStorage.setItem(KEY,JSON.stringify(next)); db=next; return true;}catch(err){alert('保存失败，请检查浏览器存储空间或权限。'); return false;} }
+function today(){const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+const newId = () => Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+function save(next){if(!valid(next)){alert('数据格式无效或记录数已达上限。');return false;}return commit(next);}
+function node(tag,cls,content){const n=document.createElement(tag);if(cls)n.className=cls;if(content!==undefined)n.textContent=content;return n;}
+function item(title,detail,value,shade,onEdit,onDelete){const row=node('div','entry'), box=node('div','details');box.append(node('b','',title),node('small','',detail));const val=node('span','amount '+shade,value), edit=node('button','','编辑'), del=node('button','','删除');edit.type=del.type='button';edit.onclick=onEdit;del.onclick=onDelete;row.append(box,val,edit,del);return row;}
+function renderTransactions(){const month=$('month').value||today().slice(0,7);const rows=db.transactions.filter(t=>t.date.startsWith(month)).sort((a,b)=>b.date.localeCompare(a.date));const inc=rows.filter(t=>t.kind==='income').reduce((n,t)=>n+t.amount,0), out=rows.filter(t=>t.kind==='expense').reduce((n,t)=>n+t.amount,0);$('incomeTotal').textContent=fmt(inc);$('expenseTotal').textContent=fmt(out);$('balance').textContent=fmt(inc-out);const list=$('txList');list.replaceChildren();if(!rows.length)list.append(node('p','empty','这个月还没有记录'));for(const t of rows){list.append(item(t.category,t.date+(t.note?' · '+t.note:''),(t.kind==='income'?'+':'−')+fmt(t.amount),t.kind,()=>editTx(t),()=>removeTx(t.id)));}}
+function renderInvestments(){const rows=[...db.investments].sort((a,b)=>b.date.localeCompare(a.date)), list=$('invList');list.replaceChildren();if(!rows.length)list.append(node('p','empty','还没有投资记录'));for(const i of rows){const profit=i.current+i.received-i.principal-i.fees, sign=profit>=0?'+':'';const detail=i.date+' · 本金 '+fmt(i.principal)+' · 现值 '+fmt(i.current)+' · 回收 '+fmt(i.received)+' · 费用 '+fmt(i.fees);list.append(item(i.name,detail,sign+fmt(profit)+' ('+sign+(profit/i.principal*100).toFixed(2)+'%)',profit>=0?'income':'expense',()=>editInv(i),()=>removeInv(i.id)));}}
+function render(){renderTransactions();renderInvestments();}
+function resetTx(){$('txForm').reset();$('txId').value='';$('date').value=today();$('txSave').textContent='保存';$('txCancel').hidden=true;}
+function editTx(t){$('txId').value=t.id;$('kind').value=t.kind;$('amount').value=(t.amount/100).toFixed(2);$('date').value=t.date;$('category').value=t.category;$('note').value=t.note;$('txSave').textContent='保存修改';$('txCancel').hidden=false;$('txForm').scrollIntoView({behavior:'smooth',block:'start'});}
+function removeTx(id){if(!confirm('删除这条收支记录？'))return;const next={...db,transactions:db.transactions.filter(t=>t.id!==id)};if(save(next)){if($('txId').value===id)resetTx();render();}}
+$('txCancel').onclick=resetTx;
+$('month').onchange=renderTransactions;
+$('txForm').onsubmit=e=>{e.preventDefault();const amount=money($('amount').value), category=$('category').value.trim(), date=$('date').value, kind=$('kind').value, note=$('note').value.trim(), id=$('txId').value;if(!amountOK(amount)||amount===0||!category||!dateOK(date)){alert('请填写有效日期、分类和大于零的金额，金额最多两位小数。');return;}const t={id:id||newId(),kind,amount,date,category,note};const transactions=id?db.transactions.map(x=>x.id===id?t:x):[t,...db.transactions];if(save({...db,transactions})){$('month').value=date.slice(0,7);resetTx();render();}};
+function resetInv(){$('invForm').reset();$('invId').value='';$('invDate').value=today();$('invSave').textContent='保存投资';$('invCancel').hidden=true;}
+function editInv(i){$('invId').value=i.id;$('invName').value=i.name;$('invDate').value=i.date;for(const k of ['principal','current','received','fees'])$(k).value=(i[k]/100).toFixed(2);$('invSave').textContent='保存修改';$('invCancel').hidden=false;$('invForm').scrollIntoView({behavior:'smooth',block:'start'});}
+function removeInv(id){if(!confirm('删除这笔投资记录？'))return;const next={...db,investments:db.investments.filter(i=>i.id!==id)};if(save(next)){if($('invId').value===id)resetInv();render();}}
+$('invCancel').onclick=resetInv;
+$('invForm').onsubmit=e=>{e.preventDefault();const id=$('invId').value, name=$('invName').value.trim(), date=$('invDate').value, principal=money($('principal').value), current=money($('current').value), received=money($('received').value.trim()||'0'), fees=money($('fees').value.trim()||'0');if(!name||!dateOK(date)||!amountOK(principal)||principal===0||![current,received,fees].every(amountOK)){alert('请填写名称、日期和有效金额；本金须大于零，金额最多两位小数。');return;}const i={id:id||newId(),name,date,principal,current,received,fees};const investments=id?db.investments.map(x=>x.id===id?i:x):[i,...db.investments];if(save({...db,investments})){resetInv();render();}};
+$('export').onclick=()=>{if(!canWrite){alert('数据尚未成功读取，无法导出。');return;}const url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'})), a=document.createElement('a');a.href=url;a.download='我的账本备份-'+today()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+$('import').onclick=()=>{$('file').value='';$('file').click();};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5*1024*1024)throw new Error('too large');const data=JSON.parse(await f.text());if(!valid(data))throw new Error('invalid');if(!confirm('导入会替换当前全部记录。请先导出当前备份。继续导入吗？'))return;const previous=canWrite;canWrite=true;if(save(data)){resetTx();resetInv();render();alert('备份已导入。');}else canWrite=previous;}catch(err){alert('无法导入：备份文件无效或超过 5 MB。');}};
+$('month').value=today().slice(0,7);resetTx();resetInv();render();
+</script>
+</body>
+</html>
