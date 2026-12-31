@@ -28,6 +28,47 @@ button,.filebtn{border:0;border-radius:10px;padding:11px 14px;min-height:44px;ba
 .entry small{color:#687b70;margin-top:4px} .entry .amount{font-weight:700;white-space:nowrap} .income{color:#24734b} .expense{color:#b25842}
 .entry button{font-size:13px;min-height:36px;padding:6px 9px} .empty{text-align:center;color:#7c8c82;padding:16px}
 @media(max-width:380px){.grid{grid-template-columns:1fr}.entry{flex-wrap:wrap}.entry .details{min-width:65%}.summary strong{font-size:15px}}
+/* Soft journal theme */
+:root{color:#49383e;background:#fbf5ed;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
+body{background:repeating-linear-gradient(0deg,#fbf5ed 0,#fbf5ed 31px,#f2e8df 32px);color:#49383e}
+main{padding-top:32px}
+header{position:relative;padding:20px 22px 18px;margin-bottom:20px;border:1px solid #e6c9c6;border-radius:20px;background:#f9e6e3;box-shadow:0 5px 0 #efdbd6,0 12px 28px #8b60601a}
+header::before{content:"";position:absolute;top:-8px;left:28px;width:68px;height:17px;background:#e9c998b8;transform:rotate(-4deg);border-radius:2px}
+header::after{content:"✿";position:absolute;right:22px;top:16px;color:#c77e91;font-size:34px;line-height:1}
+h1{color:#713e50;letter-spacing:.04em} h2{color:#713e50} h2::before{content:"✿";color:#c77e91;margin-right:8px}
+.muted,.entry small{color:#756163}
+.card{background:#fffdf9;border:1px solid #eadbd2;border-radius:20px;box-shadow:0 4px 0 #eadfd7,0 10px 24px #8b606014;margin:18px 0;padding:20px}
+.summary>div{background:#f8e8e5;border:1px solid #f0d8d5;border-radius:15px;color:#583e48}
+.summary>div:nth-child(2){background:#f5efdd;border-color:#ece3c7}
+.summary>div:nth-child(3){background:#e9f0e8;border-color:#d8e7da}
+.summary small{color:#705d60}.summary strong{color:#553b46}
+input,select{background:#fffdfa;border:1px solid #dfcdc4;border-radius:12px;color:#49383e}
+input:focus,select:focus{outline:3px solid #d698aa;outline-offset:1px;border-color:#aa6076}
+button,.filebtn{background:#f4e5e2;color:#713e50;border:1px solid #ecd3cf;border-radius:12px}
+.primary{background:#93465f;color:white;border-color:#93465f}.primary:hover{background:#79384f}
+.entry{border-bottom:1px dashed #e9dcd3}.empty{color:#8d7778}
+@media(max-width:380px){main{padding-left:12px;padding-right:12px}.card{padding:16px}header{padding:18px}}
+/* Navy and gold */
+:root{color:#203b51;background:#eef3f5}
+body{color:#203b51;background:radial-gradient(circle at 15% 5%,#fffdf4 0,transparent 35%),linear-gradient(150deg,#e4eef3,#f8faf9 48%,#eaf0f5)}
+header{padding:26px 24px;background:linear-gradient(135deg,#152f49,#285576);border:1px solid #c9a85b;box-shadow:0 6px 0 #d5c29a,0 16px 32px #173a5426}
+header::before{background:#e5c578;opacity:.85} header::after{content:"✦  ☾";color:#edcf82;font-size:28px}
+header h1{color:#fffaf0;letter-spacing:.07em} header .muted{color:#dce9ef}
+.card{background:#fffefa;border:1px solid #d5c39a;box-shadow:0 4px 0 #dce6e9,0 14px 30px #203f571a}
+h2{color:#193e59;display:flex;align-items:center;gap:8px;letter-spacing:.03em}
+h2::before{content:"✦";color:#bd923a;margin-right:0} h2::after{content:"";height:1px;flex:1;background:linear-gradient(90deg,#dbc58e,transparent)}
+.muted,.entry small{color:#586e7a}
+.summary>div{background:#e4f0f5;border-color:#c4d9e4;color:#173c58;box-shadow:inset 0 1px #fff9}
+.summary>div:nth-child(2){background:#fbf3dc;border-color:#e9d9a9}
+.summary>div:nth-child(3){background:#e8f2ef;border-color:#cbded9}
+.summary small{color:#506879}.summary strong{color:#193e59}
+input,select{background:#fffefa;border-color:#b7cdd8;color:#203b51}
+input:focus,select:focus,button:focus-visible,.filebtn:focus-within{outline:3px solid #d6ae57;outline-offset:2px;border-color:#b28a3c}
+button,.filebtn{border-radius:999px;background:#eef5f7;color:#244b63;border:1px solid #bfd3db;box-shadow:0 3px 0 #d2e2e6}
+.primary{background:linear-gradient(135deg,#173d5b,#285b7d);color:#fffdf6;border:1px solid #c9a85b;box-shadow:0 4px 0 #d5c29a}
+.primary::after{content:" ✦";color:#f5d789}.primary:hover{background:#173d5b}
+button:active,.filebtn:active{transform:translateY(2px);box-shadow:0 1px 0 #c8b075}
+.entry{border-bottom:1px dashed #d7c89f}.empty{color:#718694}
 </style>
 </head>
 <body>
@@ -55,6 +96,7 @@ button,.filebtn{border:0;border-radius:10px;padding:11px 14px;min-height:44px;ba
 <section class="card">
 <h2>投资追踪</h2>
 <p class="muted">每笔投资独立记录，金额手动更新，不连接账户或行情。</p>
+<p class="muted">旧投资若忘记历史投入，可用起点现值填“投入本金”，日期填起点日期；之后将新增投入加到本金，回收及费用只填起点以后发生的金额。结果是从起点起的累计变化，不是全部历史回报。</p>
 <form id="invForm">
 <input type="hidden" id="invId">
 <div class="grid">
@@ -71,6 +113,7 @@ button,.filebtn{border:0;border-radius:10px;padding:11px 14px;min-height:44px;ba
 <div id="invList"></div>
 <p class="muted">累计回报 = 当前价值 + 已回收 − 本金 − 费用；回报率 = 累计回报 ÷ 本金。不是年化回报。</p>
 </section>
+<section class="card"><h2>资产起点与现值</h2><p class="muted">按同一天的余额建立起点；以后手动更新各账户现值。总额是已录入资产快照，不是本月收入，也不自动扣负债。日常收支与投资追踪不会自动改变这些余额，账户之间转账只更新余额，不要重复计入。</p><div class="summary"><div><small>起点资产（人民币）</small><strong id="assetStartTotal">0.00</strong></div><div><small>最新已记录资产（人民币）</small><strong id="assetNowTotal">0.00</strong></div><div><small>快照变化（人民币）</small><strong id="assetChange">0.00</strong></div></div><p class="muted">最新余额日期可能不同；变化包含收支、转入转出及汇率变化，不等于投资收益。公积金和医保个人账户有使用限制；储蓄保险请填可核实的现金价值，不是保额或已交保费。</p><form id="assetForm"><input type="hidden" id="assetId"><div class="grid"><label>账户名称<input id="assetName" maxlength="60" placeholder="例如：公积金" required></label><label>类别<select id="assetKind"><option>现金或存款</option><option>投资</option><option>公积金</option><option>医保个人账户</option><option>储蓄保险</option><option>其他</option></select></label><label>币种<input id="assetCurrency" maxlength="8" value="CNY" required></label><label>起点日期<input type="date" id="assetDate0" required></label><label>起点余额或现值<input id="assetValue0" inputmode="decimal" placeholder="0.00" required></label><label>起点汇率：1单位外币＝多少人民币<input id="assetRate0" inputmode="decimal" value="1" required></label><label>最新余额日期<input type="date" id="assetDate1" required></label><label>最新余额或现值<input id="assetValue1" inputmode="decimal" placeholder="0.00" required></label><label>最新汇率：1单位外币＝多少人民币<input id="assetRate1" inputmode="decimal" value="1" required></label></div><p class="muted">人民币汇率填1；其他币种请手动填对应日期汇率，不自动获取。每项仅录一次；投资列表里的同一资产不会自动加入本总额。</p><div class="actions"><button class="primary" type="submit" id="assetSave">保存账户</button><button type="button" id="assetCancel" hidden>取消编辑</button></div></form><div id="assetList"></div></section>
 <section class="card"><h2>数据与备份</h2><p class="muted">数据仅保存在当前设备和浏览器，不自动同步。请定期导出备份；清除浏览器数据或更换设备可能丢失记录。</p><div class="actions"><button type="button" id="export">导出备份</button><button type="button" id="import">导入备份</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>
 </main>
 <script>
@@ -108,6 +151,17 @@ $('invForm').onsubmit=e=>{e.preventDefault();const id=$('invId').value, name=$('
 $('export').onclick=()=>{if(!canWrite){alert('数据尚未成功读取，无法导出。');return;}const url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'})), a=document.createElement('a');a.href=url;a.download='我的账本备份-'+today()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('import').onclick=()=>{$('file').value='';$('file').click();};
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>5*1024*1024)throw new Error('too large');const data=JSON.parse(await f.text());if(!valid(data))throw new Error('invalid');if(!confirm('导入会替换当前全部记录。请先导出当前备份。继续导入吗？'))return;const previous=canWrite;canWrite=true;if(save(data)){resetTx();resetInv();render();alert('备份已导入。');}else canWrite=previous;}catch(err){alert('无法导入：备份文件无效或超过 5 MB。');}};
+const assetKinds=['现金或存款','投资','公积金','医保个人账户','储蓄保险','其他'];
+function assetsOK(rows){return Array.isArray(rows)&&rows.length<=500&&rows.every(a=>a&&stringOK(a.id,80)&&a.id&&stringOK(a.name,60)&&a.name.trim()&&assetKinds.includes(a.kind)&&typeof a.currency==='string'&&/^[A-Z]{3,8}$/.test(a.currency)&&dateOK(a.d0)&&dateOK(a.d1)&&a.d1>=a.d0&&amountOK(a.v0)&&amountOK(a.v1)&&Number.isFinite(a.r0)&&a.r0>0&&a.r0<=1000&&Number.isFinite(a.r1)&&a.r1>0&&a.r1<=1000&&(a.currency!=='CNY'||(a.r0===1&&a.r1===1)));}
+function resetAsset(){$('assetForm').reset();$('assetId').value='';const rows=assetsOK(db.assets||[])?db.assets||[]:[];$('assetDate0').value=rows.length?rows[0].d0:today();$('assetDate1').value=today();$('assetSave').textContent='保存账户';$('assetCancel').hidden=true;}
+function editAsset(a){$('assetId').value=a.id;$('assetName').value=a.name;$('assetKind').value=a.kind;$('assetCurrency').value=a.currency;$('assetDate0').value=a.d0;$('assetDate1').value=a.d1;$('assetValue0').value=(a.v0/100).toFixed(2);$('assetValue1').value=(a.v1/100).toFixed(2);$('assetRate0').value=a.r0;$('assetRate1').value=a.r1;$('assetSave').textContent='保存修改';$('assetCancel').hidden=false;$('assetForm').scrollIntoView({behavior:'smooth',block:'start'});}
+function removeAsset(id){if(!confirm('删除这个资产账户？'))return;const rows=db.assets||[];if(!assetsOK(rows))return;if(save({...db,assets:rows.filter(a=>a.id!==id)})){if($('assetId').value===id)resetAsset();render();}}
+function renderAssets(){const list=$('assetList'),rows=db.assets===undefined?[]:db.assets;list.replaceChildren();$('assetSave').disabled=!assetsOK(rows);if(!assetsOK(rows)){list.append(node('p','empty','资产数据格式异常，未修改；请先导出备份并检查。'));for(const id of ['assetStartTotal','assetNowTotal','assetChange'])$(id).textContent='—';return;}let s=0,n=0;for(const a of rows){s+=Math.round(a.v0*a.r0);n+=Math.round(a.v1*a.r1);const detail=a.kind+' · '+a.currency+' · 起点 '+a.d0+' '+fmt(a.v0)+' · 最新 '+a.d1;list.append(item(a.name,detail,a.currency+' '+fmt(a.v1),'',()=>editAsset(a),()=>removeAsset(a.id)));}const same=new Set(rows.map(a=>a.d0)).size<=1,safe=Number.isSafeInteger(s)&&Number.isSafeInteger(n)&&Number.isSafeInteger(n-s);$('assetStartTotal').textContent=safe?(same?fmt(s):'日期不一致'):'超出范围';$('assetNowTotal').textContent=safe?fmt(n):'超出范围';$('assetChange').textContent=safe&&same?fmt(n-s):'—';if(!rows.length)list.append(node('p','empty','还没有资产账户'));if(!same)list.append(node('p','empty','起点日期不一致，暂不计算起点合计和变化。'));}
+$('assetCancel').onclick=resetAsset;$('assetCurrency').onchange=()=>{const c=$('assetCurrency').value.trim().toUpperCase();$('assetCurrency').value=c;$('assetRate0').value=c==='CNY'?'1':'';$('assetRate1').value=c==='CNY'?'1':'';};
+$('assetForm').onsubmit=e=>{e.preventDefault();const rows=db.assets===undefined?[]:db.assets;if(!assetsOK(rows)){alert('资产数据格式异常，不能保存。');return;}const id=$('assetId').value,name=$('assetName').value.trim(),kind=$('assetKind').value,currency=$('assetCurrency').value.trim().toUpperCase(),d0=$('assetDate0').value,d1=$('assetDate1').value,v0=money($('assetValue0').value),v1=money($('assetValue1').value),t0=$('assetRate0').value.trim(),t1=$('assetRate1').value.trim(),r0=Number(t0),r1=Number(t1);
+const a={id:id||newId(),name,kind,currency,d0,d1,v0,v1,r0,r1};if(!/^\d{1,4}(\.\d{1,6})?$/.test(t0)||!/^\d{1,4}(\.\d{1,6})?$/.test(t1)||!assetsOK([a])){alert('请检查名称、日期、非负金额和汇率。人民币汇率须为1，外币请填写对应日期的人民币汇率。');return;}if(id&&!rows.some(x=>x.id===id)){alert('账户已不存在，请取消编辑后重试。');return;}const assets=id?rows.map(x=>x.id===id?a:x):[...rows,a];if(!assetsOK(assets)){alert('账户数量超出范围。');return;}if(save({...db,assets})){resetAsset();render();}};
+const assetImportBase=$('file').onchange;$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size<=5*1024*1024){try{const d=JSON.parse(await f.text());if(d.assets!==undefined&&!assetsOK(d.assets)){alert('备份中的资产数据格式无效，未导入。');e.target.value='';return;}}catch(err){}}const before=db;await assetImportBase(e);if(db!==before)resetAsset();};
+const renderBase=render;render=function(){renderBase();renderAssets();};resetAsset();
 $('month').value=today().slice(0,7);resetTx();resetInv();render();
 </script>
 </body>
