@@ -168,8 +168,6 @@ input[type=datetime-local]{appearance:none;-webkit-appearance:none;font-size:16p
 .btcView .hint+.hint{margin-top:4px}
 #btcOpeningForm h3{margin:18px 0 6px}
 #btcOpeningForm .snapshotChoice{margin-top:12px}
-.btcSnapshot{padding:9px 11px;margin-top:8px;border-radius:12px;background:#edf3fb;font-size:14px}
-.btcSnapshot b,.btcSnapshot small{display:block}
 #btcAssetInputs label{margin-top:10px}
 .historyLink{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0;padding:12px 14px;background:#e6eef9;border-radius:16px}
 .historyLink button{flex:none;background:white;color:var(--deep)}
@@ -454,6 +452,13 @@ const KEY='personal-ledger-dca-work-v2';
 const empty=()=>({version:2,transactions:[],investments:[],assets:[],accounts:[],portfolios:[]});
 const kinds={expense:'支出',income:'收入',credit:'信用消费',transfer:'转账',repay:'还款'};
 const eventTypes={buy:'买入',sell:'卖出',dividend:'分红',fee:'费用',value:'估值'};
+// Specific purposes share the existing CNY cash ledger. They do not create positions.
+const fundKinds={
+  stock:'股票投资账户',investmentFund:'基金投资账户',crypto:'虚拟资产投资账户',
+  weightLoss:'减肥基金账户',spendingControl:'花钱欲望控制账户'
+};
+const accountKind=a=>a.fundKind??a.type;
+const fundLabel=a=>a.fundKind&&a.name!==fundKinds[a.fundKind]?a.name+' · '+fundKinds[a.fundKind]:a.name;
 const assetKinds=['现金或存款','投资','公积金','医保个人账户','储蓄保险','其他'];
 const SCALE=100000000n;
 const currencies=['CNY','USD','USDT','USDC'];
@@ -592,6 +597,8 @@ function balances(db){
   for(const a of db.accounts){
     check(['fund','debt'].includes(a.type)&&labelOK(a.name)&&dateOK(a.d0)&&amountOK(a.opening),
       '请检查账户名称、类型、期初日期和非负金额。');
+    check(a.fundKind===undefined||(a.type==='fund'&&typeof a.fundKind==='string'&&Object.hasOwn(fundKinds,a.fundKind)),
+      '资金账户分类无效，请核对备份。');
     check(!names.has(a.name.trim()),'账户名称已使用，请换个名称。');
     names.add(a.name.trim());
     accounts.set(a.id,a);
@@ -811,8 +818,8 @@ function snapshot(db){
 const btcName=name=>/^(比特币|BTC|Bitcoin)$/i.test(name.trim());
 const tracksBTC=(data,p)=>data.btcOpening?data.btcOpening.tracked.includes(p.id):
   p.btc??(btcName(p.name)||p.events.some(e=>e.btcEstimate));
-const btcRoles={pending:'待确认',btc:'独立 BTC 快照，替换为合并市值',extra:'其他独立资产，另计一次',
-  outside:'已在别处计入或不在本次范围',mixed:'混合资产或重叠不明，暂停合计'};
+const btcRoles={pending:'待确认',btc:'独立 BTC 快照',extra:'其他独立资产',
+  outside:'不在本次范围',mixed:'混合资产或重叠不明'};
 const nextDay=day=>new Date(Date.parse(day)+86400000).toISOString().slice(0,10);
 // The register has dates, not intraday ordering. An acknowledged closing
 // balance is the following day's opening. Persist the reviewed trades by ID.
@@ -854,7 +861,7 @@ function validateBTC(data){
     'BTC 期初日期或投资关联无效。');
   rows(s.links,500);
   for(const x of s.links)check(data.assets.some(a=>a.id===x.id)&&typeof x.role==='string'&&Object.hasOwn(btcRoles,x.role),
-    '整体资产的快照关联无效。');
+    '旧快照的 BTC 关联无效。');
   if(s.needsSource!==undefined){
     check(s.needsSource===true&&s.source===undefined&&s.date===undefined&&s.shares===undefined,'待核对的 BTC 起点无效。');
     return;
@@ -1865,7 +1872,7 @@ function dcaAssetCoverage(data,x){
   // Recheck membership, opening amounts and known reconciliation gaps. Ordinary
   // additions which raise the verified BTC balance and net buys equally retain consent.
   const review=JSON.stringify([
-    funds.map(a=>[a.id,a.name,a.d0,a.opening]),
+    funds.map(a=>[a.id,a.name,a.d0,a.opening,...(a.fundKind?[a.fundKind]:[])]),
     selected.map(p=>[p.id,p.name,p.include,!!setup&&tracksBTC(data,p)]),
     setup?[setup.date,setup.shares,setup.tracked,setup.links.map(l=>[l.id,l.role])]:null,
     data.dcaEstimate.balanceMode,x.difference?.toString()??null,x.basis.usable.length-x.basis.net.count
@@ -2198,7 +2205,7 @@ function renderJournal(b){
 
 function editTx(t=null,start='expense',initialRef=''){
   const b=balances(db);
-  const funds=db.accounts.filter(a=>a.type==='fund').map(a=>[a.id,a.name]);
+  const funds=db.accounts.filter(a=>a.type==='fund').map(a=>[a.id,fundLabel(a)]);
   const debts=db.accounts.filter(a=>a.type==='debt').map(a=>[a.id,a.name]);
   // The expense picker can edit either existing purchase format. Remember
   // optional choices independently so a repayment's required first option
@@ -2326,23 +2333,36 @@ function editTx(t=null,start='expense',initialRef=''){
   display(first);
 }
 function editAccount(a=null,type='fund'){
-  const typeField=select('accountType','账户类型',[['fund','资金账户'],['debt','负债账户']],a?.type||type,'wide');
-  typeField.lastChild.disabled=!!a;
+  const types=[['fund','资金账户'],['debt','负债账户'],...Object.entries(fundKinds)];
+  // Reclassify existing funds without changing their IDs, debt links or cash flow.
+  const choices=a?types.filter(([k])=>(k==='debt')===(a.type==='debt')):types;
+  const typeField=select('accountType','账户类型',choices,a?accountKind(a):type,'wide');
+  const picker=typeField.lastChild;
+  picker.disabled=choices.length===1;
   const name=field('accountName','名称',a?.name||'','text','wide');
   const opening=amountField('opening','期初余额',a?.opening??0);
   const start=field('accountDate','期初日期',a?.d0||today(),'date');
   const help=hint(''),grid=box('grid',typeField,name,start,opening);
+  let named=!!a;
+  name.lastChild.oninput=()=>{named=true;};
   function change(){
-    const debt=typeField.lastChild.value==='debt';
-    name.lastChild.placeholder=debt?'比如信用卡、花呗':'比如现金、工资卡';
+    const kind=picker.value,debt=kind==='debt';
+    const investment=['stock','investmentFund','crypto'].includes(kind);
+    if(!named)name.lastChild.value=fundKinds[kind]||'';
+    name.lastChild.placeholder=debt?'比如信用卡、花呗':fundKinds[kind]||'比如现金、工资卡';
     opening.firstChild.data=debt?'期初欠款（元）':'期初余额（元）';
-    help.textContent='期初指当天第一笔流水之前，含当日及以后的关联流水。'+
-      (debt?'原有欠款作为一笔可偿还的期初债务，不计消费。':'已含在期初的收支请勿再次关联。余额允许为负，方便补录。')+
-      ' 账户使用人民币。若余额已含投资，请勿在资产页重复计入。';
+    help.textContent='期初填当天第一笔流水前的金额。'+
+      (debt?'原有欠款可单独偿还，不计消费。':
+       investment?'按人民币余额计入净资产，不自动估值。余额已含持仓时，请勿再计入同一笔投资或定投。':
+       fundKinds[kind]?'按资金账户记账。把已有资金转进来请用「转账」，避免重复记收入。':
+       '已包含的收支请勿重复关联。余额已含投资时，请勿重复计入。');
   }
-  typeField.lastChild.onchange=change;change();
+  picker.onchange=change;change();
   form('accountForm',a?'编辑账户':'添加账户',[grid,help],()=>{
-    const rec={id:a?.id||uid(),type:$('accountType').value,name:value('accountName'),d0:value('accountDate'),opening:cents('opening')};
+    const kind=picker.value;
+    const rec={...a,id:a?.id||uid(),type:kind==='debt'?'debt':'fund',name:value('accountName'),d0:value('accountDate'),opening:cents('opening')};
+    if(Object.hasOwn(fundKinds,kind))rec.fundKind=kind;
+    else delete rec.fundKind;
     if(a&&(rec.opening!==a.opening||rec.d0!==a.d0)&&!confirm('修改期初将改变账户余额或欠款。已关联流水仍会叠加，确认修改吗？'))return;
     finish({...db,accounts:replace(db.accounts,rec)});
   },a?()=>removeRecord({...db,accounts:without(db.accounts,a.id)},'删除这个账户及其期初金额？有关联的流水时不能删除。'):null);
@@ -2355,7 +2375,7 @@ function renderWallets(b){
     box('btns',button('信用消费',()=>editTx(null,'credit'),'','credit'),button('转账',()=>editTx(null,'transfer'),'','transfer'),button('还款',()=>editTx(null,'repay'),'','repay')),
     heading('我的账户',button('添加账户',()=>editAccount(),'primary','plus')));
   if(!db.accounts.length){
-    root.append(box('panel',blank('从期初余额开始','可添加现金、银行卡，也可单独记录信用卡、花呗等欠款。')));
+    root.append(box('panel',blank('从期初余额开始','可添加银行卡、投资账户、专项资金或负债账户。')));
   }
   for(const type of ['fund','debt']){
     const list=db.accounts.filter(a=>a.type===type);
@@ -2364,7 +2384,8 @@ function renderWallets(b){
     const panel=box('panel',el('h3','',fund?'资金账户':'负债账户'));
     for(const a of list){
       const amount=(fund?b.cash:b.debts).get(a.id);
-      panel.append(row(a.name,'期初 '+a.d0+' · '+fmt(a.opening),fmt(!fund && amount > 0 ? -amount : amount),
+      const purpose=a.fundKind&&a.name!==fundKinds[a.fundKind]?fundKinds[a.fundKind]+' · ':'';
+      panel.append(row(a.name,purpose+'期初 '+a.d0+' · '+fmt(a.opening),fmt(!fund && amount > 0 ? -amount : amount),
         (fund?amount<0:amount>0)?'expense':'',()=>editAccount(a)));
     }
     root.append(panel);
@@ -2444,7 +2465,6 @@ function paintRates(){
   document.querySelectorAll('[data-fixed-rates]').forEach(box=>box.draw());
   $('btcEstimate')?.draw();
   $(page).querySelector('.btcView')?.draw();
-  if(page==='assets')$('assetList')?.drawBTC?.();
 }
 function ratePanel(formState){
   const result=box(''),request=button('刷新公开参考价',fetchRates);
@@ -2542,7 +2562,7 @@ function editEvent(p=null,event=null){
   units.lastChild.placeholder='最多 8 位小数';
   const fee=optional(field('eventFee','同币费用',event?.originalFee??decimal(event?.fee),'decimal'));
   const settlement=select('settlement','人民币结算账户（可选）',[['','不关联，仅追踪投资'],
-    ...db.accounts.filter(a=>a.type==='fund').map(a=>[a.id,a.name+' · CNY'])],event?.accountId,'wide');
+    ...db.accounts.filter(a=>a.type==='fund').map(a=>[a.id,fundLabel(a)+' · CNY'])],event?.accountId,'wide');
   const preview=el('p','wide notice');preview.setAttribute('aria-live','polite');
   const fxDetails=fold('汇率来源与报价时间',box('grid',basis,rateAt));
   fxDetails.open=!!(basis.lastChild.value||rateAt.lastChild.value);
@@ -2809,27 +2829,25 @@ function editBTCOpening(){
     try{
       const h=btcHolding({...db,btcOpening:s},today());
       preview.textContent='预计合并 '+exact8(h.units)+' BTC。起点前 '+h.prior+' 笔买卖已排除，起点当天起买入 '+
-        exact8(h.bought)+' BTC，卖出 '+exact8(h.sold)+' BTC。'+
-        (s.links.some(x=>['pending','mixed'].includes(x.role))?'快照尚未核清，整体资产暂不合计。':'');
+        exact8(h.bought)+' BTC，卖出 '+exact8(h.sold)+' BTC。';
     }catch(err){preview.textContent=err.message;}
   }
   const confirmLabel=el('label','check'),confirmed=el('input');
   confirmed.type='checkbox';confirmed.id='btcConfirm';confirmed.required=true;
-  confirmLabel.append(confirmed,'已核对数量来源、投资范围和快照归属。资金余额不含另计的 BTC。');
+  confirmLabel.append(confirmed,'已核对数量来源和投资范围。不会将相同的 BTC 重复计入账户。');
   const pause=button('暂时无法核对，暂停合并',()=>{
-    if(!confirm('保留已保存的日终快照和全部流水，暂停 BTC 合并及整体合计。当前表单中的改动不保存。继续吗？'))return;
+    if(!confirm('保留日终快照和全部流水，暂停 BTC 合并。当前表单中的改动不保存。继续吗？'))return;
     finish({...db,btcOpening:{...old,source:{...old.source,checked:null}}},'已暂停合并，请核对后再确认');
   });
-  const f=form('btcOpeningForm','BTC 期初与整体资产',[
+  const f=form('btcOpeningForm','BTC 期初与逐笔范围',[
     ...(btcPause(db)?[notice(btcPause(db))]:[]),
     ...(old?.source&&!btcPause(db)?[pause]:[]),
-    origin,hint('只用一个起点。手填期初从当天第一笔开始累计。快照需确认日终数量，只累计次日起的买卖。其他快照数量不相加。'),
+    origin,hint('手填期初从当天第一笔开始累计。'+(points.length?'旧快照需确认日终数量，只累计次日起的买卖。':'')),
     manual,el('h3','','合并哪些逐笔投资？'),
-    hint('只勾选份额单位是 BTC 的现货。按买入减卖出计算，合并后不再加这些项目的账面估值。'),
+    hint('只勾选份额单位是 BTC 的现货。这里汇总逐笔数量，不自动计入账户净资产。'),
     choices,...(!picks.length?[hint('还没有逐笔投资，之后新增时勾选 BTC 现货即可。')]:[]),
-    ...(selections.length?[el('h3','','逐项核对手填快照'),
-      hint('只将完全对应本次持仓的独立 BTC 快照标为替换。含其他资产或不清楚重叠范围时选「混合」，保留原值并暂停整体合计。'),
-      hint('资金余额、待还本金和原已选入的其他投资会自动计入。请只另计与它们互不重复的资产。'),links]:[]),
+    ...(selections.length?[el('h3','','核对旧快照归属'),
+      hint('仅独立 BTC 快照可作合并起点。旧快照金额不计入账户净资产。'),links]:[]),
     closing,endLabel,preview,confirmLabel],()=>{
       const s=config();
       if(!confirmed.checked||(s.source?s.source.date:s.date)>today()){alert('请核对期初日期与汇总范围。');return;}
@@ -2839,7 +2857,7 @@ function editBTCOpening(){
       finish({...db,btcOpening:s},'已更新期初和汇总范围');
     },old?()=>{
       const next={...db};delete next.btcOpening;
-      removeRecord(next,'仅移除 BTC 期初和整体汇总设置？所有快照和投资流水保留。');
+      removeRecord(next,'仅移除 BTC 期初和逐笔汇总设置？所有快照和投资流水保留。');
     }:null);
   f.oninput=e=>{
     if(e.target===confirmed)return;
@@ -2848,15 +2866,14 @@ function editBTCOpening(){
   };
   show();
 }
-function btcView(inAssets,dcaMark){
-  const setup=db.btcOpening,id=inAssets?'assetsBTC':'investBTC';
-  const whole=inAssets&&setup;
-  const root=box(whole?'btcView':'btcView tradeView panel'),card=box(whole?'lagoon':''),notes=box('');
+function btcView(){
+  const setup=db.btcOpening,id='investBTC';
+  const root=box('btcView tradeView panel'),card=box(''),notes=box('');
   const unitLabel=setup?'合并范围内 BTC 数量':'逐笔净变动 · BTC';
   root.id=id;
-  root.append(heading(whole?'整体资产 · 单独口径':setup?'BTC 期初与逐笔汇总':'BTC 逐笔净变动',
+  root.append(heading(setup?'BTC 期初与逐笔汇总':'BTC 逐笔净变动',
     button(setup?'期初与范围':'登记期初 BTC',editBTCOpening,'plain','edit')),card,notes);
-  const title=el('div','eyebrow',whole?'整体净资产估算 · 元 · 勿与账户净资产相加':
+  const title=el('div','eyebrow',
     (setup?'期初 + 范围内买卖':'逐笔买入 − 卖出')+' · BTC · 非实持余额');
   const total=el('div','total'),stats=box('stats');
   total.id=id+'Total';card.append(title,total,stats);
@@ -2867,9 +2884,8 @@ function btcView(inAssets,dcaMark){
     const day=today(),h=btcHolding(db,day);
     if(!h){
       total.textContent='—';stats.replaceChildren(metric(unitLabel,'—','',id+'Units'),metric('BTC 参考市值（元）','—','',id+'Value'));
-      if(whole)stats.append(metric('资产合计（元）','—','','overallAssets'));
       notes.replaceChildren(notice('BTC 合并已暂停。'+(btcPause(db)||'快照日期在未来，请核对日期。')));
-      detail.replaceChildren(hint('手填快照和逐笔记录仍可查看。核对后再恢复合并。'));return;
+      detail.replaceChildren(hint('请在「期初与范围」核对数量来源后再恢复合并。'));return;
     }
     const ready=!setup||(setup.source?.date||setup.date)<=day;
     let cents=null,refs,problem='';
@@ -2880,46 +2896,24 @@ function btcView(inAssets,dcaMark){
       cents=marked(exact8(h.units),refs.BTC.price,refs.USD.price);
     }catch(err){problem=err.message;}
     const amount=n=>n===null?'—':fmt(n);
-    total.textContent=whole||!ready?'—':exact8(h.units);
+    total.textContent=ready?exact8(h.units):'—';
     stats.replaceChildren();
     notes.replaceChildren();detail.replaceChildren();
-    if(whole)stats.append(metric(unitLabel,ready?exact8(h.units):'—','',id+'Units'));
     stats.append(metric('BTC 参考市值（元）',amount(cents),'',id+'Value'));
-    if(whole){
-      try{
-        const s=assetPageTotals(overallAssets(db,day,cents),dcaMark);
-        total.textContent=amount(s.net);
-        stats.append(metric('资产合计（元）',amount(s.assets),'','overallAssets'),metric('待还本金（元）',fmt(s.owed)));
-        detail.append(hint('资金 '+fmt(s.funds)+' 元 + 其他已选投资 '+fmt(s.other)+' 元 + 独立快照 '+
-          fmt(s.extra)+' 元 + 合并 BTC 市值'+(dcaMark.include?' + 单列定投估值':'')+'，减待还本金得到净资产。'));
-        if(dcaMark.include){
-          stats.append(metric(dcaAssetCaption(dcaMark,db.dcaAsset),amount(dcaMark.applied),'','overallDca'));
-          notes.append(dcaMark.applied===null?notice('定投资产待核，整体合计暂停。请查看上方定投估值。'):
-            hint('单列定投现值只计一次，未并入合并 BTC 数量。'));
-        }
-        if(s.overflow)notes.append(notice('合计超出可用范围。'));
-        if(s.replaced.length)detail.append(hint('仅在整体视图替代以下独立 BTC 快照的旧估值，原快照保留。'+s.replaced.join('、')));
-        if(s.pending.length)notes.append(notice('整体资产暂不合计。请在「期初与范围」核对 '+s.pending.join('、')+'。混合快照需先分清其他资产的金额，未猜测扣减。'));
-        if(s.missing.length)notes.append(notice('整体资产暂不合计，以下其他投资缺少有效估值。'+s.missing.join('、')));
-      }catch(err){notes.append(notice('整体资产暂不合计。'+err.message));}
-    }else{
-      stats.append(metric('逐笔买入次数',String(h.buys)));
-    }
-    if(problem)notes.append(notice(problem+(whole?' 整体资产暂不合计。':'')));
+    stats.append(metric('逐笔买入次数',String(h.buys)));
+    if(problem)notes.append(notice(problem));
     if(refs&&cents!==null){
       notes.append(hint('参考估算，非成交价。数量 × BTC/USD × USD/CNY。'),
         ...btcSources('CNY',refs).map(hint));
     }
-    if(whole&&!dcaMark.include)notes.append(hint('未另计上方的定投估值。'));
-    if(!whole)notes.append(hint('按原单份额汇总，历史可能不完整。与锚点定投估算可能重叠，不能相加。'));
-    if(!setup)detail.append(hint('仅作逐笔预览。登记期初并确认范围后，按所选范围计入整体资产。'));
+    notes.append(hint('按原单份额汇总，历史可能不完整。与锚点定投估算可能重叠，不能相加。'));
+    if(!setup)detail.append(hint('仅作逐笔预览。需要从已有余额开始累计时，可登记期初 BTC。'));
     if(h.estimated)notes.append(hint('含 '+h.estimated+' 笔估算买入，实际数量请按成交单修正。'));
     const names=db.portfolios.filter(p=>tracksBTC(db,p)).map(p=>p.name);
     if(setup?.source)notes.append(hint('起点为 '+setup.source.date+' 已确认日终快照（编号 '+setup.source.id+'）。从 '+setup.date+' 起累计。'));
     detail.append(hint((setup?setup.date+' 首笔交易前 ':'期初 ')+exact8(h.opening)+' BTC + 买入 '+exact8(h.bought)+
       ' BTC − 卖出 '+exact8(h.sold)+' BTC。统计至 '+day+'，排除起点前 '+h.prior+' 笔和未来 '+h.future+' 笔买卖。'),
       hint('合并投资 · '+(names.join('、')||'暂无')+'。附加费用不改变数量。'));
-    if(whole)detail.append(hint('账户中只扣已关联结算的买入。未关联时请核对余额。账户口径和手填快照供独立对账，勿与此合计相加。'));
     stats.classList.toggle('large',[...stats.querySelectorAll('strong')].some(n=>n.textContent.length>11));
   };
   root.draw();
@@ -3187,7 +3181,7 @@ function historyPosting(r){
     setup.needsSource?'BTC 合并已暂停，需重新选择起点。':
     setup.source?.date===e.date?'与起点快照同日。保存后暂停合并，重新确认日终数量后才会恢复。':
     e.date<setup.date?'早于 '+setup.date+' 期初，只进投资明细，不再加到起点余额。':
-    '从 '+setup.date+' 期初起累计。本笔会进入该日期之后的 BTC 持仓计算，并可能改变整体资产估算。';
+    '从 '+setup.date+' 期初起累计。本笔会进入该日期之后的 BTC 逐笔汇总。';
   form('historyPostForm','确认历史买入',[
     el('b','',historyLabel(r)),historyFacts(r),notice('将按净量 '+r.net+' BTC、支出 '+r.spend+' USDT 记买入，折人民币 '+fmt(e.amount)+
       ' 元。BTC 手续费不再扣除。不关联资金账户，不改现金余额。'),
@@ -3707,7 +3701,8 @@ function renderInvest(){
   }
   const tools=box('panel secondary',box('line',el('small','','BTC 历史证据 · '+evidence.length+' 条'),historyLink),ratePanel());
   root.append(tools);
-  if(hasBTC)root.append(btcView(false));
+  if(hasBTC)root.append(btcView());
+  else tools.append(button('登记期初 BTC',editBTCOpening,'plain','plus'));
   const methods=fold('成本、累计回报和年化怎么算？',
     hint('每次买入后按总成本除以份额重新计算单位成本，含买入费。卖出按卖出前的平均成本结转，卖出费从回款扣除。'),
     hint('累计回报率 =（已实现盈亏 + 持仓浮盈亏）÷ 累计买入含费金额。反复买卖会增加分母，此比率没有年化。'),
@@ -3725,108 +3720,6 @@ function renderInvest(){
     list,hint('累计盈亏 = 现值 + 已回收 − 本金 − 额外费用。累计回报率以本金为分母。缺少逐日明细，无法计算单位成本、已实现与浮动盈亏或 XIRR。'));
   root.append(box('panel secondary',legacy,methods));
 }
-// Keep drafts keyed by calendar date. Moving a balance date never moves
-// yesterday's quantity to a new day, and coincident endpoints share one input.
-function assetBTCFields(a,name,currency,d0,d1){
-  const drafts=new Map((a?.btcBalances||[]).map(b=>[b.date,b.shares]));
-  const inputs=box('');inputs.id='btcAssetInputs';
-  const panel=fold('实际 BTC 数量（选填）',
-    hint('按持仓记录填当日实持，最多 8 位小数。没有记录请留空。盘中数量可先保存，仅作对照。'),inputs,
-    hint('上方币种和金额按原快照填写。若要合并，请在「登记期初 BTC」或「期初与范围」选择一份快照并核对当日全部买卖。'));
-  const dates=()=>[...new Set([d0.value,a?d1.value:d0.value].filter(Boolean))];
-  function redraw(){
-    const days=dates();
-    inputs.replaceChildren();
-    for(const [i,day] of days.entries()){
-      const key=days.length===1?'实持数量':i?'最新实持':'起点实持';
-      const l=optional(field('assetBTC'+i,day+' · '+key+'（BTC）',drafts.get(day)||'','decimal'),'如 0.01234567');
-      l.lastChild.oninput=()=>drafts.set(day,l.lastChild.value.trim());
-      inputs.append(l);
-    }
-    if(!days.length)inputs.append(hint('请先填写快照日期。'));
-  }
-  function expand(){
-    if(btcName(name.value)||currency.value.trim().toUpperCase()==='BTC')panel.open=true;
-  }
-  name.addEventListener('input',expand);currency.addEventListener('input',expand);
-  for(const d of [d0,d1])d.addEventListener('input',redraw);
-  panel.open=!!a?.btcBalances||db.btcOpening?.links.some(x=>x.id===a?.id&&x.role==='btc')===true;
-  expand();redraw();
-  function read(){
-    const list=[];
-    for(const date of dates()){
-      const shares=drafts.get(date);
-      if(!shares)continue;
-      fixed8(shares,'实持 BTC');
-      check(date<=today(),'实际 BTC 数量只能记录在今天或更早的快照日期。');
-      list.push({date,shares});
-    }
-    return list;
-  }
-  return {panel,read};
-}
-function updateAssetScope(next,a){
-  const s=db.btcOpening;
-  if(!s||!a)return;
-  const links=without(s.links,a.id);
-  if(s.source?.id!==a.id){next.btcOpening={...s,links};return;}
-  const rec=byId(next.assets,a.id);
-  if(rec&&rec.name===a.name&&rec.currency===a.currency&&rec.kind===a.kind&&
-    rec.btcBalances?.some(b=>b.date===s.source.date&&b.shares===s.shares))return;
-  next.btcOpening={needsSource:true,tracked:s.tracked,links};
-}
-function editAsset(a=null){
-  const currency=field('assetCurrency','币种',a?.currency||'CNY','text','',8);
-  const d0=field('assetDate0','起点日期',a?.d0||db.assets[0]?.d0||today(),'date','wide');
-  const v0=amountField('assetValue0','起点余额或现值',a?.v0);
-  const r0=field('assetRate0','起点汇率',a?.r0||1,'decimal');
-  const d1=field('assetDate1','最新余额日期',a?.d1||today(),'date','wide');
-  const v1=amountField('assetValue1','最新余额或现值',a?.v1);
-  const r1=field('assetRate1','最新汇率',a?.r1||1,'decimal');
-  const name=field('assetName','资产名称',a?.name||'','text','wide');
-  const grid=box('grid',name,
-    select('assetKind','类别',assetKinds.map(k=>[k,k]),a?.kind),currency,d0,v0,r0);
-  if(a)grid.append(d1,v1,r1);
-  const btc=assetBTCFields(a,name.lastChild,currency.lastChild,d0.lastChild,d1.lastChild);
-  const linked=!!a&&db.btcOpening?.source?.id===a.id;
-  const approx=hint('');
-  function preview(){
-    const v=money(v0.lastChild.value),r=Number(r0.lastChild.value);
-    approx.textContent=amountOK(v)&&r>0&&r<=1000?'起点约合人民币 '+fmt(Math.round(v*r))+' 元。':'';
-  }
-  currency.lastChild.onchange=()=>{
-    const c=value('assetCurrency').toUpperCase();
-    currency.lastChild.value=c;r0.lastChild.value=r1.lastChild.value=c==='CNY'?'1':'';
-    preview();
-  };
-  for(const l of [v0,r0])l.lastChild.oninput=preview;
-  preview();
-  form('assetForm',a?'更新手填快照':'新增手填快照',[grid,approx,btc.panel,hint((a?'起点只在手动修改时变化。':'首次添加时最新余额、日期和汇率与起点相同。')+
-    '汇率为 1 单位原币折合的人民币，CNY 填 1，外币最多六位小数。每项仅手填一次。'),
-    ...(linked?[notice('此项提供 BTC 合并起点。改变起点数量、日期或资产身份后，须重新选择并核对。')]:
-      db.btcOpening?[hint('新增或更改快照后，请到「期初与范围」确认这一项的归属。确认前整体资产暂停合计。')]:[])],()=>{
-    const t0=value('assetRate0'),t1=a?value('assetRate1'):t0;
-    if(![t0,t1].every(t=>/^\d{1,4}(\.\d{1,6})?$/.test(t))){alert('请检查汇率，最多六位小数。');return;}
-    const rec={...a,id:a?.id||uid(),name:value('assetName'),kind:value('assetKind'),currency:value('assetCurrency').toUpperCase(),
-      d0:value('assetDate0'),d1:a?value('assetDate1'):value('assetDate0'),v0:cents('assetValue0'),
-      v1:a?cents('assetValue1'):cents('assetValue0'),r0:Number(t0),r1:Number(t1)};
-    let amounts;
-    try{amounts=btc.read();}catch(err){btc.panel.open=true;alert(err.message);return;}
-    if(amounts.length)rec.btcBalances=amounts;else delete rec.btcBalances;
-    const next={...db,assets:replace(db.assets,rec)};
-    if(db.btcOpening&&a&&JSON.stringify(a)!==JSON.stringify(rec))updateAssetScope(next,a);
-    const removed=a?.btcBalances?.filter(b=>!amounts.some(x=>x.date===b.date))||[];
-    const paused=linked&&next.btcOpening.needsSource;
-    if((removed.length||paused)&&!confirm((removed.length?'将移除 '+removed.map(b=>b.date).join('、')+' 对应的实持数量。':'')+
-      (paused?'原 BTC 合并起点将停用，请重新选择并确认。':'')+'继续保存吗？'))return;
-    const review=db.btcOpening&&(!a||next.btcOpening!==db.btcOpening);
-    finish(next,review?'已保存，请在期初与范围核对快照归属':'已保存');
-  },a?()=>{
-    const next={...db,assets:without(db.assets,a.id)};
-    updateAssetScope(next,a);
-    removeRecord(next,(linked?'此快照是 BTC 合并起点。删除后暂停合并，投资流水保留。':'')+'删除这项手填快照？');
-  }:null);
-}
 function inclusion(p,m){
   const checkLabel=el('label','check'),tick=el('input');tick.type='checkbox';tick.id='outside';
   checkLabel.append(tick,el('span','','我确认该持仓折合人民币的市值未包含在资金余额或其他已计入投资中。'));
@@ -3837,7 +3730,7 @@ function inclusion(p,m){
   action.disabled=true;tick.onchange=()=>action.disabled=!tick.checked;
   openSheet('计入账户资产',el('h3','',p.name),hint(m.asOf+' 持仓现值 '+fmt(m.current)+' 元'),
     notice('仅在能确认没有重复时勾选。此后随最新有效估值更新，若资金账户已含市值，请及时移出。'),
-    hint('仅关联结算账户的流水会更新资金余额。请确保买卖与回款已正确反映。手填快照始终另算。'),checkLabel,
+    hint('仅关联结算账户的流水会更新资金余额。请确保买卖与回款已正确反映。'),checkLabel,
     box('btns',button('保持分开',()=>$('sheet').close()),action));
 }
 function dcaAssetLabel(data){
@@ -3908,9 +3801,9 @@ function confirmDcaAsset(mark){
   const label=el('label','check'),tick=el('input');
   tick.type='checkbox';tick.id='dcaIndependent';tick.required=true;
   label.append(tick,'我已核对定投范围与资金余额，买入资金已正确扣除。该 BTC 现值未计入账户、已选投资、合并 BTC 或其他已计入的资产，不包含其他钱包。');
-  const view=box('',hint('资金账户 · '+(funds.map(a=>a.name).join('、')||'无')),
+  const view=box('',hint('资金账户 · '+(funds.map(fundLabel).join('、')||'无')),
     hint('选入投资与合并范围 · '+(selected.map(p=>p.name).join('、')||'无')));
-  if(db.btcOpening)view.append(hint('另有 BTC 期初与整体资产设置。请核对起点余额、后续买卖和纳入的独立快照。'));
+  if(db.btcOpening)view.append(hint('请核对投资页的 BTC 期初、后续买卖和合并范围。'));
   form('dcaIncludeForm','核对定投资产范围',[
     el('b','',db.dcaEstimate.day+' · '+dcaText(mark.estimate.balance,30)+' BTC · 估算 ¥ '+fmt(mark.cents)),
     hint(dcaFxLabel(db.dcaAsset)),view,notice('仅在确认没有重复时纳入。后续有效定投与价格变动会自动更新资产页合计，不会生成扣款、买入或第二条持仓。范围变动后需要重新核对。'),
@@ -3954,12 +3847,12 @@ function dcaAssetPanel(m){
   if(v)panel.append(fold('估值口径与防重',
     hint('人民币现值 = 定投余额 × BTC/USD × USD/CNY。投入仅供对照，合计只加现值。报价仅供估算，不能代替成交价或实持证明。'),
     hint('按已保存的估值和范围计算，独立于收益的 USDT 假设。'+(v.scope==='model'?'假设仅有已列出的买入，无卖出或其他现金流。':'')),
-    hint('同一持仓不可与逐笔汇总、账户或快照重复相加。此行不写入逐笔投资、资金流水、手填快照或日报。')));
+    hint('同一持仓不可与逐笔汇总或账户余额重复相加。此行不写入逐笔投资、资金流水或日报。')));
   return panel;
 }
 function renderAssets(b){
   const now=Date.now(),mark=dcaAssetMark(db,now);
-  const root=$('assets'),s=assetPageTotals(accountScope(db,b),mark),snap=snapshot(db);
+  const root=$('assets'),s=assetPageTotals(accountScope(db,b),mark);
   const amount=n=>n===null?'—':fmt(n);
   // Re-evaluate expiry on the existing page timer, even without network access.
   // Rebuild only on a validity transition, leaving any open editor intact.
@@ -3971,7 +3864,6 @@ function renderAssets(b){
       renderAssets(balances(db));
   };
   root.replaceChildren();
-  const showBTC=db.btcOpening||db.portfolios.some(p=>tracksBTC(db,p));
   const accountSum=metric(s.missing.length&&!mark.include?'已知资产小计':'账户资产合计',amount(s.assets),'','accountAssets');
   if(mark.include)accountSum.className='accountSum';
   const overview=box('lagoon',
@@ -3997,13 +3889,13 @@ function renderAssets(b){
     original.append(hint('有两次日期一致、期间无买卖的完整估值后，显示估值单独带来的净资产变化。'));
   }
   const list=box('',el('h3','','选择另计的投资'),hint('只选未包含在账户、定投估值中的投资。按估值时汇率折合人民币。'));
-  if(!s.parts.length)list.append(hint('暂无逐笔投资。旧汇总缺少估值日期，如需跟踪请手动更新下方快照。'));
+  if(!s.parts.length)list.append(hint('暂无逐笔投资。如需单独跟踪，请在「投资」页添加。'));
   for(const {p,m} of s.parts){
     const desc=m.current===null?m.reason+(m.value?' · 上次 '+m.value.date+' '+fmt(m.value.amount):''):
       m.asOf+(m.units?' 估值 · '+fxText(m.value):' 清仓 · 0.00 元');
     const label=p.include?(m.current===null?'暂停计入':'已计入'):'未计入';
     const r=row(p.name,desc,label,p.include&&m.current!==null?'income':'');
-    if(db.btcOpening&&tracksBTC(db,p))r.firstChild.append(hint('整体资产已按合并 BTC 计价。此选择只影响账户口径与日报。'));
+    if(db.btcOpening&&tracksBTC(db,p))r.firstChild.append(hint('本项也在投资页的 BTC 逐笔范围中，请避免与定投或账户余额重复计入。'));
     if(m.interval!==null)r.firstChild.append(hint('自 '+m.previous.date+' 估值以来，投资盈亏 '+signed(m.interval)+' 元。'));
     const action=button(p.include?'移出':'计入',()=>{
       if(p.include)finish({...db,portfolios:replace(db.portfolios,{...p,include:false})},'已移出账户合计');
@@ -4016,60 +3908,7 @@ function renderAssets(b){
     hint('仅指定资金账户的投资流水参与结算。已含在资金余额的投资请移出。两种口径可能重叠，切勿相加。')));
   original.append(list);
   const more=box('panel secondary',original);
-  if(!showBTC)more.append(button('登记期初 BTC',editBTCOpening,'plain','plus'));
   root.append(more);
-  if(showBTC)root.append(btcView(true,mark),ratePanel());
-  root.append(heading('手填资产快照',button('新增快照',()=>editAsset(),'primary','plus')),
-    hint('独立的人民币合计。只加下方手填项目，不扣负债，不叠加账户或投资列表，不自动匹配旧快照。'));
-  const panel=box('panel',el('small','','最新已记录资产（人民币）'),
-    el('h2','',snap.safe?fmt(snap.now):'超出范围'),
-    box('stats',metric('起点资产',!snap.safe?'超出范围':snap.same?fmt(snap.start):'日期不一致','','assetStartTotal'),
-      metric('快照变化',snap.safe&&snap.same?signed(snap.change):'—','','assetChange')));
-  panel.querySelector('h2').id='assetNowTotal';
-  if(!snap.same)panel.append(notice('起点日期不一致，暂不计算起点合计和变化。'));
-  const rows=box('');rows.id='assetList';
-  const btcRows=[];
-  for(const a of db.assets){
-    const val=Math.round(a.v1*a.r1);
-    const role=db.btcOpening?.links.find(x=>x.id===a.id)?.role||'pending';
-    const item=row(a.name,a.kind+' · '+a.currency+' · 起点 '+a.d0+' '+fmt(a.v0)+' · 最新 '+a.d1+' '+fmt(a.v1)+
-      (a.currency==='CNY'?'':' · 汇率 '+a.r0+' → '+a.r1)+' · 编号 '+a.id+
-      (db.btcOpening?' · 整体资产归属 · '+btcRoles[role]:''),Number.isSafeInteger(val)?(a.btcBalances?'快照 ¥ ':'¥ ')+fmt(val):'超出范围','',()=>editAsset(a));
-    for(const b of a.btcBalances||[]){
-      const mark=el('small'),source=db.btcOpening?.source;
-      const used=source?.id===a.id&&source.date===b.date;
-      const tag=used?(btcPause(db)?'合并起点待核对':'已确认日终起点'):'仅对照，未取作起点';
-      item.firstChild.append(box('btcSnapshot',el('small','',b.date+' · '+tag),el('b','','实持 '+b.shares+' BTC'),mark));
-      btcRows.push({b,mark});
-    }
-    if(!a.btcBalances&&(btcName(a.name)||a.currency==='BTC'||role==='btc'))
-      item.firstChild.append(hint('尚未填写实际 BTC 数量。可点铅笔按快照日期补录。'));
-    rows.append(item);
-  }
-  if(btcRows.length){
-    const sources=box('');
-    panel.append(hint('参考现值仅按当日实持试算，不含后续买卖，不改变快照金额。合并持仓请在期初设置选择数量来源。'));
-    if(!showBTC)panel.append(ratePanel());
-    panel.append(sources);
-    rows.drawBTC=()=>{
-      let refs;
-      try{
-        refs=btcReferences('CNY',today(),true);
-        sources.replaceChildren(hint('当前参考价，非成交价。'),...btcSources('CNY',refs).map(hint));
-      }catch(err){sources.replaceChildren(notice(err.message));}
-      for(const {b,mark} of btcRows){
-        mark.textContent='当前参考现值 · 暂停估值';
-        if(!refs||b.date>today())continue;
-        try{mark.textContent='当前参考现值约 ¥ '+fmt(marked(b.shares,refs.BTC.price,refs.USD.price));}
-        catch(err){mark.textContent=err.message;}
-      }
-    };
-    rows.drawBTC();
-  }
-  if(!db.assets.length)rows.append(el('p','empty','还没有手填快照'));
-  panel.append(rows,fold('快照的记录范围',hint('按同一天的余额建立起点，以后手动更新。最新余额日期可能不同。变化包含收支、转入转出及汇率变化，不能单独用来衡量投资收益。'),
-    hint('公积金、医保个人账户有使用限制。储蓄保险填可核实的现金价值。')));
-  root.append(panel);
 }
 // The schedule only runs inside this visible page. A missed minute is never
 // replayed from today's account balances. Captures do not auto-write v1.
@@ -4341,7 +4180,7 @@ function reportBody(current,list){
   const actual=momentText(f.at,f.zone);
   body.append(hint((f.timed?'定时目标 '+f.time:'手动快照')+' · 实际采集 '+actual+(f.offline?' · 采集时离线':'')),
     el('h3','',total===null?'净资产待补报价':'净资产 ¥ '+fmt(total)),
-    hint('资金 '+fmt(f.funds)+' 元，未还本金 '+fmt(f.owed)+' 元。仅含已选投资，不叠加手填资产快照。'));
+    hint('资金 '+fmt(f.funds)+' 元，未还本金 '+fmt(f.owed)+' 元。仅含已选投资。'));
   if(!a)body.append(notice(m.reason));
   else{
     const windowLabel=m.near?'约 24 小时':'实际间隔 '+m.hours.toFixed(2)+' 小时，非 24 小时';
